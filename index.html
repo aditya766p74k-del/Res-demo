@@ -3462,16 +3462,115 @@ alter publication supabase_realtime add table public.menu_items;`;
       }, 15000);
     };
   </script>
-  <!-- LIVE MULTI-DEVICE SUPABASE SYNC -->
+  <!-- LIVE MULTI-DEVICE SUPABASE SYNC (ORDERS + MENU) -->
   <script>
     const LIVE_SUPABASE_URL = 'https://fmggrlafxogsjyhokike.supabase.co';
     const LIVE_SUPABASE_ANON_KEY = 'sb_publishable_AERfBi7wa99ghfYMfKTqHA_KMtht4CZ';
 
     let liveSb = null;
     let isSyncingFromCloud = false;
+    let cloudCategoriesMap = {}; // { 'Classic Litti': 'uuid...' }
 
     function isUuid(val) {
       return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+    }
+
+    async function loadCloudCategories() {
+      if (!liveSb) return;
+      const { data } = await liveSb.from('menu_categories').select('id, name');
+      if (data) {
+        data.forEach((c) => { cloudCategoriesMap[c.name] = c.id; });
+      }
+    }
+
+    async function getCategoryId(catName) {
+      if (cloudCategoriesMap[catName]) return cloudCategoriesMap[catName];
+      await loadCloudCategories();
+      if (cloudCategoriesMap[catName]) return cloudCategoriesMap[catName];
+      const { data } = await liveSb.from('menu_categories').insert([{ name: catName }]).select('id').single();
+      if (data?.id) {
+        cloudCategoriesMap[catName] = data.id;
+        return data.id;
+      }
+      return Object.values(cloudCategoriesMap)[0] || null;
+    }
+
+    async function fetchMenuFromCloud() {
+      if (!liveSb) return;
+      const { data, error } = await liveSb
+        .from('menu_items')
+        .select('*, menu_categories(name)')
+        .order('updated_at', { ascending: false });
+
+      if (error || !data) {
+        console.error('Menu fetch error:', error);
+        return;
+      }
+
+      data.forEach((row) => {
+        const mapped = {
+          id: row.id,
+          name: row.name,
+          category: row.menu_categories?.name || 'Classic Litti',
+          price: Number(row.price_inr) || 0,
+          priceCustomized: true,
+          description: row.description || '',
+          veg: row.is_veg !== false,
+          featured: !!row.is_featured,
+          available: row.is_available !== false,
+          image: row.image_url || `https://placehold.co/600x400/292119/F6C66D?text=${encodeURIComponent(row.name)}`,
+        };
+
+        const idx = db.menuItems.findIndex((m) => m.id === row.id || m.name.toLowerCase() === row.name.toLowerCase());
+        if (idx !== -1) {
+          db.menuItems[idx] = mapped;
+        } else {
+          db.menuItems.unshift(mapped);
+        }
+      });
+
+      saveState(false);
+      refreshAllViews();
+    }
+
+    async function pushDishToCloud(item) {
+      if (!liveSb || !item) return;
+      const catId = await getCategoryId(item.category);
+      if (!catId) return;
+
+      const payload = {
+        category_id: catId,
+        name: item.name,
+        description: item.description || '',
+        price_inr: item.price,
+        is_veg: !!item.veg,
+        is_featured: !!item.featured,
+        is_available: item.available !== false,
+        image_url: item.image || null,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (isUuid(item.id)) {
+        await liveSb.from('menu_items').update(payload).eq('id', item.id);
+      } else {
+        const { data, error } = await liveSb.from('menu_items').insert([payload]).select('id').single();
+        if (!error && data?.id) {
+          item.id = data.id;
+          saveState(false);
+        } else if (error) {
+          console.error('Dish push error:', error);
+          showToast('Cloud menu sync error: ' + error.message, 'error');
+        }
+      }
+    }
+
+    async function deleteDishFromCloud(item) {
+      if (!liveSb || !item) return;
+      if (isUuid(item.id)) {
+        await liveSb.from('menu_items').delete().eq('id', item.id);
+      } else {
+        await liveSb.from('menu_items').delete().eq('name', item.name);
+      }
     }
 
     async function fetchOrdersFromCloud(triggerAlertOnNew = false) {
@@ -3637,15 +3736,13 @@ alter publication supabase_realtime add table public.menu_items;`;
       }
     }
 
-    // Hook into existing Order, Kitchen & Admin actions
+    // Hook into Order, Kitchen & Admin Menu actions
     const _origSubmitOrder = submitCustomerOrder;
     submitCustomerOrder = function () {
       const prevId = db.orders[0]?.id;
       _origSubmitOrder();
       const newest = db.orders[0];
-      if (newest && newest.id !== prevId) {
-        pushOrderToCloud(newest);
-      }
+      if (newest && newest.id !== prevId) pushOrderToCloud(newest);
     };
 
     const _origAdvanceStatus = advanceOrderStatus;
@@ -3666,9 +3763,29 @@ alter publication supabase_realtime add table public.menu_items;`;
     confirmRejectOrder = function () {
       const targetOrder = db.orders.find((o) => o.id === rejectingOrderId);
       _origConfirmReject();
-      if (targetOrder && targetOrder.status === 'Cancelled') {
-        syncStatusToCloud(targetOrder);
-      }
+      if (targetOrder && targetOrder.status === 'Cancelled') syncStatusToCloud(targetOrder);
+    };
+
+    const _origSaveDish = saveDishFromEditor;
+    saveDishFromEditor = function () {
+      const editId = document.getElementById('edit-dish-id').value;
+      _origSaveDish();
+      const target = editId ? db.menuItems.find((i) => i.id === editId) : db.menuItems[0];
+      if (target) pushDishToCloud(target);
+    };
+
+    const _origToggleDish = toggleDishAvailability;
+    toggleDishAvailability = function (id) {
+      _origToggleDish(id);
+      const target = db.menuItems.find((i) => i.id === id);
+      if (target) pushDishToCloud(target);
+    };
+
+    const _origDeleteDish = deleteDish;
+    deleteDish = function (id) {
+      const target = db.menuItems.find((i) => i.id === id);
+      _origDeleteDish(id);
+      if (target) deleteDishFromCloud(target);
     };
 
     function initLiveCloudSync() {
@@ -3681,17 +3798,21 @@ alter publication supabase_realtime add table public.menu_items;`;
       if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-mint animate-pulse';
       if (label) label.textContent = 'Supabase Live';
 
+      loadCloudCategories().then(() => fetchMenuFromCloud());
       fetchOrdersFromCloud(false);
 
-      // Realtime listener for instant cross-phone updates
+      // Realtime listener for Orders & Menu
       liveSb
-        .channel('chikka-litti-live-orders')
+        .channel('chikka-litti-live-sync')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
           fetchOrdersFromCloud(payload.eventType === 'INSERT');
         })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => {
+          fetchMenuFromCloud();
+        })
         .subscribe();
 
-      // Backup refresh every 8 seconds in case mobile sleeps WebSocket
+      // Backup refresh every 8 seconds
       setInterval(() => {
         fetchOrdersFromCloud(true);
       }, 8000);
