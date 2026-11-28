@@ -3462,14 +3462,14 @@ alter publication supabase_realtime add table public.menu_items;`;
       }, 15000);
     };
   </script>
-  <!-- LIVE MULTI-DEVICE SUPABASE SYNC (ORDERS + MENU) -->
+  <!-- LIVE MULTI-DEVICE SUPABASE SYNC (RUSH-PROOF: ORDERS + MENU) -->
   <script>
     const LIVE_SUPABASE_URL = 'https://fmggrlafxogsjyhokike.supabase.co';
     const LIVE_SUPABASE_ANON_KEY = 'sb_publishable_AERfBi7wa99ghfYMfKTqHA_KMtht4CZ';
 
     let liveSb = null;
     let isSyncingFromCloud = false;
-    let cloudCategoriesMap = {}; // { 'Classic Litti': 'uuid...' }
+    let cloudCategoriesMap = {};
 
     function isUuid(val) {
       return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
@@ -3502,10 +3502,7 @@ alter publication supabase_realtime add table public.menu_items;`;
         .select('*, menu_categories(name)')
         .order('updated_at', { ascending: false });
 
-      if (error || !data) {
-        console.error('Menu fetch error:', error);
-        return;
-      }
+      if (error || !data) return;
 
       data.forEach((row) => {
         const mapped = {
@@ -3522,11 +3519,8 @@ alter publication supabase_realtime add table public.menu_items;`;
         };
 
         const idx = db.menuItems.findIndex((m) => m.id === row.id || m.name.toLowerCase() === row.name.toLowerCase());
-        if (idx !== -1) {
-          db.menuItems[idx] = mapped;
-        } else {
-          db.menuItems.unshift(mapped);
-        }
+        if (idx !== -1) db.menuItems[idx] = mapped;
+        else db.menuItems.unshift(mapped);
       });
 
       saveState(false);
@@ -3558,7 +3552,6 @@ alter publication supabase_realtime add table public.menu_items;`;
           item.id = data.id;
           saveState(false);
         } else if (error) {
-          console.error('Dish push error:', error);
           showToast('Cloud menu sync error: ' + error.message, 'error');
         }
       }
@@ -3566,35 +3559,39 @@ alter publication supabase_realtime add table public.menu_items;`;
 
     async function deleteDishFromCloud(item) {
       if (!liveSb || !item) return;
-      if (isUuid(item.id)) {
-        await liveSb.from('menu_items').delete().eq('id', item.id);
-      } else {
-        await liveSb.from('menu_items').delete().eq('name', item.name);
-      }
+      if (isUuid(item.id)) await liveSb.from('menu_items').delete().eq('id', item.id);
+      else await liveSb.from('menu_items').delete().eq('name', item.name);
     }
 
+    // OPTIMIZED: Staff loads latest 50 orders; Customer loads ONLY their own orders
     async function fetchOrdersFromCloud(triggerAlertOnNew = false) {
       if (!liveSb || isSyncingFromCloud) return;
+      const isStaff = kitchenUnlocked || adminUnlocked;
+      const myOrderNums = JSON.parse(localStorage.getItem(DEVICE_ORDERS_KEY) || '[]');
+
+      if (!isStaff && !myOrderNums.length) return;
+
       isSyncingFromCloud = true;
       try {
-        const { data, error } = await liveSb
+        let query = liveSb
           .from('orders')
           .select('*, order_items(*), payments(*)')
           .order('created_at', { ascending: false });
 
-        if (error) {
-          console.error('Supabase fetch error:', error);
-          return;
+        if (isStaff) {
+          query = query.limit(50);
+        } else {
+          query = query.in('order_number', myOrderNums);
         }
 
+        const { data, error } = await query;
+        if (error) return;
+
         const prevOrderNums = new Set(db.orders.map((o) => o.orderNumber));
-        let maxSeq = db.nextOrderSeq || 1001;
 
         const mapped = (data || []).map((row) => {
           const existing = db.orders.find((o) => o.orderNumber === row.order_number);
           const pay = Array.isArray(row.payments) ? row.payments[0] : row.payments;
-          const seqMatch = String(row.order_number || '').match(/CL-(\d+)/i);
-          if (seqMatch) maxSeq = Math.max(maxSeq, parseInt(seqMatch[1], 10) + 1);
 
           return {
             id: row.id,
@@ -3629,9 +3626,8 @@ alter publication supabase_realtime add table public.menu_items;`;
           };
         });
 
-        const hasBrandNewOrder = mapped.some((o) => !prevOrderNums.has(o.orderNumber));
+        const hasBrandNewOrder = isStaff && mapped.some((o) => !prevOrderNums.has(o.orderNumber));
         db.orders = mapped;
-        db.nextOrderSeq = maxSeq;
         saveState(false);
         refreshAllViews();
 
@@ -3643,46 +3639,38 @@ alter publication supabase_realtime add table public.menu_items;`;
       }
     }
 
+    // OPTIMIZED: Database sequence generates unique order_number (0% clash)
     async function pushOrderToCloud(order) {
       if (!liveSb) return;
       try {
-        let attemptOrderNum = order.orderNumber;
-        let inserted = null;
+        const tempOrderNum = order.orderNumber;
+        const { data: inserted, error } = await liveSb
+          .from('orders')
+          .insert([{
+            idempotency_key: order.idempotencyKey,
+            customer_name: order.customerName,
+            customer_mobile: order.customerPhone || null,
+            special_instructions: order.instructions || null,
+            subtotal_inr: order.subtotal,
+            discount_inr: order.discount,
+            gst_inr: order.gst,
+            total_inr: order.total,
+            status: order.status,
+          }])
+          .select()
+          .single();
 
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const { data, error } = await liveSb
-            .from('orders')
-            .insert([{
-              order_number: attemptOrderNum,
-              idempotency_key: order.idempotencyKey,
-              customer_name: order.customerName,
-              customer_mobile: order.customerPhone || null,
-              special_instructions: order.instructions || null,
-              subtotal_inr: order.subtotal,
-              discount_inr: order.discount,
-              gst_inr: order.gst,
-              total_inr: order.total,
-              status: order.status,
-            }])
-            .select()
-            .single();
-
-          if (!error && data) {
-            inserted = data;
-            break;
-          }
-          if (error && error.code === '23505') {
-            attemptOrderNum = `CL-${Math.floor(1000 + Math.random() * 9000)}`;
-            order.orderNumber = attemptOrderNum;
-          } else {
-            console.error('Supabase order insert error:', error);
-            showToast('Cloud sync error: ' + (error?.message || 'Check keys'), 'error');
-            return;
-          }
+        if (error || !inserted) {
+          showToast('Cloud sync error: ' + (error?.message || 'Retry'), 'error');
+          return;
         }
 
-        if (!inserted) return;
         order.id = inserted.id;
+        order.orderNumber = inserted.order_number;
+
+        const myOrders = JSON.parse(localStorage.getItem(DEVICE_ORDERS_KEY) || '[]');
+        const updatedMyOrders = [inserted.order_number, ...myOrders.filter((n) => n !== tempOrderNum && n !== inserted.order_number)];
+        localStorage.setItem(DEVICE_ORDERS_KEY, JSON.stringify(updatedMyOrders));
 
         if (order.items && order.items.length) {
           await liveSb.from('order_items').insert(
@@ -3704,6 +3692,7 @@ alter publication supabase_realtime add table public.menu_items;`;
         }]);
 
         saveState(false);
+        refreshAllViews();
       } catch (err) {
         console.error('Cloud push failed:', err);
       }
@@ -3736,7 +3725,7 @@ alter publication supabase_realtime add table public.menu_items;`;
       }
     }
 
-    // Hook into Order, Kitchen & Admin Menu actions
+    // Hook into Order, Kitchen, Admin & Unlock actions
     const _origSubmitOrder = submitCustomerOrder;
     submitCustomerOrder = function () {
       const prevId = db.orders[0]?.id;
@@ -3788,6 +3777,18 @@ alter publication supabase_realtime add table public.menu_items;`;
       if (target) deleteDishFromCloud(target);
     };
 
+    const _origUnlockKitchen = unlockKitchen;
+    unlockKitchen = function () {
+      _origUnlockKitchen();
+      if (kitchenUnlocked) fetchOrdersFromCloud(false);
+    };
+
+    const _origUnlockAdmin = unlockAdmin;
+    unlockAdmin = function () {
+      _origUnlockAdmin();
+      if (adminUnlocked) fetchOrdersFromCloud(false);
+    };
+
     function initLiveCloudSync() {
       if (!window.supabase) return;
       liveSb = window.supabase.createClient(LIVE_SUPABASE_URL, LIVE_SUPABASE_ANON_KEY);
@@ -3801,7 +3802,6 @@ alter publication supabase_realtime add table public.menu_items;`;
       loadCloudCategories().then(() => fetchMenuFromCloud());
       fetchOrdersFromCloud(false);
 
-      // Realtime listener for Orders & Menu
       liveSb
         .channel('chikka-litti-live-sync')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
@@ -3812,10 +3812,12 @@ alter publication supabase_realtime add table public.menu_items;`;
         })
         .subscribe();
 
-      // Backup refresh every 8 seconds
+      // Smart backup refresh: only polls if Staff is logged in OR Customer is on Track tab
       setInterval(() => {
-        fetchOrdersFromCloud(true);
-      }, 8000);
+        if (kitchenUnlocked || adminUnlocked || currentCustomerTab === 'track') {
+          fetchOrdersFromCloud(true);
+        }
+      }, 10000);
     }
 
     window.addEventListener('load', initLiveCloudSync);
