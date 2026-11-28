@@ -64,13 +64,13 @@
             },
             {
               "@type": "MenuItem",
-              "name": "bluprint Signature Masala Special Chokha",
+              "name": "BluPrint Signature Masala Special Chokha",
               "description": "Double-ghee Special stuffed with paneer-sattu masala, served with garlic tadka chokha and onion salad.",
               "offers": { "@type": "Offer", "price": "120", "priceCurrency": "INR" }
             },
             {
               "@type": "MenuItem",
-              "name": "bluprint Chicken Curry & Special Platter",
+              "name": "BluPrint Chicken Curry & Special Platter",
               "description": "3 crispy coal-roasted Specials paired with slow-cooked Bihari ahuna-style spicy chicken gravy.",
               "offers": { "@type": "Offer", "price": "160", "priceCurrency": "INR" }
             },
@@ -305,9 +305,10 @@
           <!-- Custom Inline SVG Brand Emblem (Clay Special & Charcoal Flame) -->
           <div class="w-10 h-10 rounded-2xl btn-saffron-glow flex items-center justify-center shrink-0">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 2.5C12 2.5 15.5 6.2 15.5 9.2C15.5 11.1 13.9 12.6 12 12.6C10.1 12.6 8.5 11.1 8.5 9.2C8.5 6.2 12 2.5 12 2.5Z" fill="#FFFFFF"/>
-              <ellipse cx="12" cy="16.5" rx="7.5" ry="4.5" fill="#FFFFFF"/>
-              <path d="M7.5 16.2C9 15.2 15 15.2 16.5 16.2" stroke="#D9531E" stroke-width="1.6" stroke-linecap="round"/>
+              <path d="M4 16.5H20" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+              <path d="M5.5 16.5C5.5 12.2 8.4 9 12 9C15.6 9 18.5 12.2 18.5 16.5" fill="#FFFFFF"/>
+              <circle cx="12" cy="6.8" r="1.4" fill="#FFFFFF"/>
+              <path d="M3.5 19H20.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
             </svg>
           </div>
           <div class="min-w-0">
@@ -354,23 +355,15 @@
 
       <!-- TAB 1: HOME -->
       <section id="cust-tab-home" class="space-y-6 p-4">
-        <!-- Photo-Top Hero Card -->
+      <!-- Photo-Top Hero Card -->
         <div class="rounded-3xl overflow-hidden card-elevated">
-          <div class="relative h-56 sm:h-68 w-full bg-elevated overflow-hidden">
+          <div class="w-full bg-elevated overflow-hidden">
             <img
-              src="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=900&q=80"
-              alt="Authentic Roasted Special Chokha with Desi Ghee"
-              onerror="this.onerror=null;this.src='https://placehold.co/800x450/292119/F6C66D?text=bluprint+Special+%E2%80%A2+Desi+Ghee+Special+Chokha';"
-              class="w-full h-full object-cover scale-[1.02] transition-transform duration-700"
+              src="./banner.png"
+              alt="BluPrint Super Delicious Food Menu Banner"
+              onerror="this.onerror=null;this.src='https://placehold.co/800x450/FAF5ED/D9531E?text=BluPrint+Banner';"
+              class="w-full h-auto object-cover block"
             />
-            <div class="absolute inset-0 bg-gradient-to-t from-[#23170F]/85 via-[#23170F]/25 to-transparent"></div>
-            <div class="absolute top-3.5 left-3.5 flex items-center gap-1.5 bg-white/95 backdrop-blur-md border border-saffron/35 px-3 py-1 rounded-full shadow-md">
-              <i data-lucide="flame" class="w-3.5 h-3.5 text-saffron"></i>
-              <span class="text-[10px] font-bold text-saffron tracking-widest uppercase">FRESHLY ROASTED • ARTISANAL STREET FOOD</span>
-            </div>
-            <div class="absolute bottom-3.5 left-4 right-4">
-              <h2 class="font-editorial text-2xl sm:text-3xl font-bold text-white leading-[1.15] drop-shadow">Handcrafted Bites, Bold Masalas & Desi Warmth.</h2>
-            </div>
           </div>
 
           <div class="p-4 space-y-4">
@@ -1091,7 +1084,7 @@
           <!-- UPI QR Helper Box -->
           <div id="checkout-upi-box" class="hidden rounded-xl bg-charcoal border border-saffron/40 p-3 text-xs space-y-1">
             <p class="text-saffron font-bold">Pay via Any UPI App</p>
-            <p class="text-beige">UPI ID: <span id="checkout-upi-id" class="text-cream font-mono font-semibold">bluprint@upi</span></p>
+            <p class="text-beige">UPI ID: <span id="checkout-upi-id" class="text-cream font-mono font-semibold">BluPrint@upi</span></p>
             <p class="text-[11px] text-beige/80">Tap Place Order below after completing your UPI transfer.</p>
           </div>
         </div>
@@ -1300,7 +1293,7 @@
       },
       {
         id: 'item-4',
-        name: 'bluprint Signature Masala Special Chokha',
+        name: 'BluPrint Signature Masala Special',
         category: 'Special BluPrint',
         price: 120,
         priceCustomized: false,
@@ -1312,7 +1305,7 @@
       },
       {
         id: 'item-5',
-        name: 'bluprint Chicken Curry & Special Platter',
+        name: 'BluPrint Chicken Curry & Special Platter',
         category: 'Special BluPrint',
         price: 160,
         priceCustomized: false,
@@ -1393,7 +1386,7 @@
       prepTime: '12–18 mins',
       gstPercent: 5,
       isOpen: true,
-      upiId: 'bluprint@upi',
+      upiId: 'BluPrint@upi',
       payCounter: true,
       payUpi: true,
       payOnline: true,
@@ -1407,9 +1400,9 @@
     // =========================================================================
     // 2. SHARED DATABASE & REALTIME SYNC ENGINE (LOCAL + SUPABASE OPTIONAL)
     // =========================================================================
-    const STORAGE_KEY = 'bluprint_db_v1_db_v1';
-    const DEVICE_ORDERS_KEY = 'bluprint_db_v1_my_orders_v1';
-    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('bluprint_db_v1_realtime') : null;
+    const STORAGE_KEY = 'BluPrint_db_v1_db_v1';
+    const DEVICE_ORDERS_KEY = 'BluPrint_db_v1_my_orders_v1';
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('BluPrint_db_v1_realtime') : null;
 
     let supabaseClient = null;
     let db = loadState();
@@ -2983,7 +2976,7 @@
       const description = document.getElementById('edit-dish-desc').value.trim();
       const image =
         document.getElementById('edit-dish-img').value.trim() ||
-        `https://placehold.co/600x400/292119/F6C66D?text=${encodeURIComponent(name || 'bluprint+Special')}`;
+        `https://placehold.co/600x400/292119/F6C66D?text=${encodeURIComponent(name || 'BluPrint+Special')}`;
       const veg = document.getElementById('edit-dish-veg').checked;
       const featured = document.getElementById('edit-dish-featured').checked;
 
@@ -3209,7 +3202,7 @@
         return;
       }
       const link = document.createElement('a');
-      link.download = 'bluprint-Special-QR.png';
+      link.download = 'BluPrint-Special-QR.png';
       link.href = canvas.toDataURL('image/png');
       link.click();
     }
@@ -3228,7 +3221,7 @@
       </svg>`;
       const blob = new Blob([svg], { type: 'image/svg+xml' });
       const link = document.createElement('a');
-      link.download = 'bluprint-Special-QR.svg';
+      link.download = 'BluPrint-Special-QR.svg';
       link.href = URL.createObjectURL(blob);
       link.click();
     }
@@ -3432,7 +3425,7 @@ alter publication supabase_realtime add table public.menu_items;`;
 
     function renderSupabaseSchemaTab() {
       document.getElementById('supabase-sql-block').textContent = SUPABASE_12_TABLE_SQL;
-      const savedSb = JSON.parse(localStorage.getItem('bluprint_db_v1_sb_cfg') || '{}');
+      const savedSb = JSON.parse(localStorage.getItem('BluPrint_db_v1_sb_cfg') || '{}');
       if (savedSb.url) document.getElementById('sb-url-input').value = savedSb.url;
       if (savedSb.key) document.getElementById('sb-key-input').value = savedSb.key;
     }
@@ -3456,7 +3449,7 @@ alter publication supabase_realtime add table public.menu_items;`;
       }
       try {
         supabaseClient = window.supabase.createClient(url, key);
-        localStorage.setItem('bluprint_db_v1_sb_cfg', JSON.stringify({ url, key }));
+        localStorage.setItem('BluPrint_db_v1_sb_cfg', JSON.stringify({ url, key }));
         document.getElementById('sync-dot').className = 'w-1.5 h-1.5 rounded-full bg-mint animate-pulse';
         document.getElementById('sync-label').textContent = 'Supabase Cloud';
         showToast('Supabase client initialized! Subscribe channels active.', 'success');
@@ -3467,7 +3460,7 @@ alter publication supabase_realtime add table public.menu_items;`;
 
     function disconnectSupabase() {
       supabaseClient = null;
-      localStorage.removeItem('bluprint_db_v1_sb_cfg');
+      localStorage.removeItem('BluPrint_db_v1_sb_cfg');
       document.getElementById('sync-dot').className = 'w-1.5 h-1.5 rounded-full bg-saffron';
       document.getElementById('sync-label').textContent = 'Live Local Sync';
       showToast('Switched to instant local real-time sync.', 'info');
@@ -3546,7 +3539,7 @@ alter publication supabase_realtime add table public.menu_items;`;
     };
 
     window.onload = function () {
-      const savedSb = JSON.parse(localStorage.getItem('bluprint_db_v1_sb_cfg') || '{}');
+      const savedSb = JSON.parse(localStorage.getItem('BluPrint_db_v1_sb_cfg') || '{}');
       if (savedSb.url && savedSb.key && window.supabase) {
         try {
           supabaseClient = window.supabase.createClient(savedSb.url, savedSb.key);
@@ -3911,7 +3904,7 @@ alter publication supabase_realtime add table public.menu_items;`;
       fetchOrdersFromCloud(false);
 
       liveSb
-        .channel('bluprint-Special-live-sync')
+        .channel('BluPrint-Special-live-sync')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
           fetchOrdersFromCloud(payload.eventType === 'INSERT');
         })
