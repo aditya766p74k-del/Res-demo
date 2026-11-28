@@ -3462,5 +3462,242 @@ alter publication supabase_realtime add table public.menu_items;`;
       }, 15000);
     };
   </script>
+  <!-- LIVE MULTI-DEVICE SUPABASE SYNC -->
+  <script>
+    const LIVE_SUPABASE_URL = 'https://fmggrlafxogsjyhokike.supabase.co';
+    const LIVE_SUPABASE_ANON_KEY = 'sb_publishable_AERfBi7wa99ghfYMfKTqHA_KMtht4CZ';
+
+    let liveSb = null;
+    let isSyncingFromCloud = false;
+
+    function isUuid(val) {
+      return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+    }
+
+    async function fetchOrdersFromCloud(triggerAlertOnNew = false) {
+      if (!liveSb || isSyncingFromCloud) return;
+      isSyncingFromCloud = true;
+      try {
+        const { data, error } = await liveSb
+          .from('orders')
+          .select('*, order_items(*), payments(*)')
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          console.error('Supabase fetch error:', error);
+          return;
+        }
+
+        const prevOrderNums = new Set(db.orders.map((o) => o.orderNumber));
+        let maxSeq = db.nextOrderSeq || 1001;
+
+        const mapped = (data || []).map((row) => {
+          const existing = db.orders.find((o) => o.orderNumber === row.order_number);
+          const pay = Array.isArray(row.payments) ? row.payments[0] : row.payments;
+          const seqMatch = String(row.order_number || '').match(/CL-(\d+)/i);
+          if (seqMatch) maxSeq = Math.max(maxSeq, parseInt(seqMatch[1], 10) + 1);
+
+          return {
+            id: row.id,
+            orderNumber: row.order_number,
+            idempotencyKey: row.idempotency_key,
+            customerName: row.customer_name,
+            customerPhone: row.customer_mobile || null,
+            instructions: row.special_instructions || '',
+            subtotal: Number(row.subtotal_inr) || 0,
+            discount: Number(row.discount_inr) || 0,
+            gst: Number(row.gst_inr) || 0,
+            total: Number(row.total_inr) || 0,
+            paymentMethod: pay?.method || existing?.paymentMethod || 'counter',
+            paymentStatus: pay?.status || existing?.paymentStatus || 'UNPAID',
+            status: row.status,
+            cancelReason: row.cancel_reason || null,
+            pointsRedeemed: existing?.pointsRedeemed || 0,
+            pointsEarned: existing?.pointsEarned || 0,
+            pointsAwarded: existing?.pointsAwarded || false,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+            items: (row.order_items || []).map((it) => {
+              const menuMatch = db.menuItems.find((m) => m.name === it.item_name);
+              return {
+                itemId: it.menu_item_id || menuMatch?.id || 'item-cloud',
+                name: it.item_name,
+                category: menuMatch?.category || 'Classic Litti',
+                price: Number(it.unit_price_inr) || 0,
+                qty: it.quantity || 1,
+              };
+            }),
+          };
+        });
+
+        const hasBrandNewOrder = mapped.some((o) => !prevOrderNums.has(o.orderNumber));
+        db.orders = mapped;
+        db.nextOrderSeq = maxSeq;
+        saveState(false);
+        refreshAllViews();
+
+        if (triggerAlertOnNew && hasBrandNewOrder) {
+          triggerNewOrderAlert();
+        }
+      } finally {
+        isSyncingFromCloud = false;
+      }
+    }
+
+    async function pushOrderToCloud(order) {
+      if (!liveSb) return;
+      try {
+        let attemptOrderNum = order.orderNumber;
+        let inserted = null;
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const { data, error } = await liveSb
+            .from('orders')
+            .insert([{
+              order_number: attemptOrderNum,
+              idempotency_key: order.idempotencyKey,
+              customer_name: order.customerName,
+              customer_mobile: order.customerPhone || null,
+              special_instructions: order.instructions || null,
+              subtotal_inr: order.subtotal,
+              discount_inr: order.discount,
+              gst_inr: order.gst,
+              total_inr: order.total,
+              status: order.status,
+            }])
+            .select()
+            .single();
+
+          if (!error && data) {
+            inserted = data;
+            break;
+          }
+          if (error && error.code === '23505') {
+            attemptOrderNum = `CL-${Math.floor(1000 + Math.random() * 9000)}`;
+            order.orderNumber = attemptOrderNum;
+          } else {
+            console.error('Supabase order insert error:', error);
+            showToast('Cloud sync error: ' + (error?.message || 'Check keys'), 'error');
+            return;
+          }
+        }
+
+        if (!inserted) return;
+        order.id = inserted.id;
+
+        if (order.items && order.items.length) {
+          await liveSb.from('order_items').insert(
+            order.items.map((it) => ({
+              order_id: inserted.id,
+              menu_item_id: isUuid(it.itemId) ? it.itemId : null,
+              item_name: it.name,
+              unit_price_inr: it.price,
+              quantity: it.qty,
+            }))
+          );
+        }
+
+        await liveSb.from('payments').insert([{
+          order_id: inserted.id,
+          method: order.paymentMethod || 'counter',
+          status: order.paymentStatus || 'UNPAID',
+          paid_at: order.paymentStatus === 'PAID' ? new Date().toISOString() : null,
+        }]);
+
+        saveState(false);
+      } catch (err) {
+        console.error('Cloud push failed:', err);
+      }
+    }
+
+    async function syncStatusToCloud(order) {
+      if (!liveSb || !order) return;
+      await liveSb
+        .from('orders')
+        .update({
+          status: order.status,
+          cancel_reason: order.cancelReason || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('order_number', order.orderNumber);
+    }
+
+    async function syncPaymentToCloud(order) {
+      if (!liveSb || !order) return;
+      let orderUuid = isUuid(order.id) ? order.id : null;
+      if (!orderUuid) {
+        const { data } = await liveSb.from('orders').select('id').eq('order_number', order.orderNumber).single();
+        orderUuid = data?.id;
+      }
+      if (orderUuid) {
+        await liveSb
+          .from('payments')
+          .update({ status: 'PAID', paid_at: new Date().toISOString() })
+          .eq('order_id', orderUuid);
+      }
+    }
+
+    // Hook into existing Order, Kitchen & Admin actions
+    const _origSubmitOrder = submitCustomerOrder;
+    submitCustomerOrder = function () {
+      const prevId = db.orders[0]?.id;
+      _origSubmitOrder();
+      const newest = db.orders[0];
+      if (newest && newest.id !== prevId) {
+        pushOrderToCloud(newest);
+      }
+    };
+
+    const _origAdvanceStatus = advanceOrderStatus;
+    advanceOrderStatus = function (orderId, nextStatus) {
+      _origAdvanceStatus(orderId, nextStatus);
+      const order = db.orders.find((o) => o.id === orderId);
+      if (order) syncStatusToCloud(order);
+    };
+
+    const _origMarkPaid = markOrderPaid;
+    markOrderPaid = function (orderId) {
+      _origMarkPaid(orderId);
+      const order = db.orders.find((o) => o.id === orderId);
+      if (order) syncPaymentToCloud(order);
+    };
+
+    const _origConfirmReject = confirmRejectOrder;
+    confirmRejectOrder = function () {
+      const targetOrder = db.orders.find((o) => o.id === rejectingOrderId);
+      _origConfirmReject();
+      if (targetOrder && targetOrder.status === 'Cancelled') {
+        syncStatusToCloud(targetOrder);
+      }
+    };
+
+    function initLiveCloudSync() {
+      if (!window.supabase) return;
+      liveSb = window.supabase.createClient(LIVE_SUPABASE_URL, LIVE_SUPABASE_ANON_KEY);
+      supabaseClient = liveSb;
+
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-label');
+      if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-mint animate-pulse';
+      if (label) label.textContent = 'Supabase Live';
+
+      fetchOrdersFromCloud(false);
+
+      // Realtime listener for instant cross-phone updates
+      liveSb
+        .channel('chikka-litti-live-orders')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
+          fetchOrdersFromCloud(payload.eventType === 'INSERT');
+        })
+        .subscribe();
+
+      // Backup refresh every 8 seconds in case mobile sleeps WebSocket
+      setInterval(() => {
+        fetchOrdersFromCloud(true);
+      }, 8000);
+    }
+
+    window.addEventListener('load', initLiveCloudSync);
+  </script>
 </body>
 </html>
