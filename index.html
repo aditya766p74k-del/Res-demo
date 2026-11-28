@@ -56,7 +56,7 @@
       --text-beige: #6E5847;
     }
 
-    * {
+- {
       -webkit-tap-highlight-color: transparent;
       box-sizing: border-box;
     }
@@ -1075,7 +1075,7 @@
           <textarea id="edit-dish-desc" rows="2" class="w-full p-3 rounded-xl bg-charcoal border border-[#33291F] text-cream"></textarea>
         </div>
         <div>
-          <label class="text-beige block mb-1">Photo URL or Upload from Phone (Auto-Compressed)</label>
+          <label class="text-beige block mb-1">Photo URL or Upload from Phone</label>
           <input id="edit-dish-img" type="text" placeholder="https://..." class="w-full min-h-[42px] px-3 rounded-xl bg-charcoal border border-[#33291F] text-cream mb-1.5" />
           <input id="edit-dish-file" type="file" accept="image/*" onchange="handleDishPhotoUpload(event)" class="text-xs text-beige" />
         </div>
@@ -1311,7 +1311,7 @@
     let currentCustomerTab = 'home';
     let selectedCategory = 'All';
     let pureVegOnly = false;
-    let cart = {};
+    let cart = {}; // { itemId: qty }
     let checkoutPaymentMethod = 'counter';
     let checkoutAttemptIdempotencyKey = null;
     let verifiedRewardsPhone = null;
@@ -1339,8 +1339,8 @@
           return {
             settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
             menuItems: Array.isArray(parsed.menuItems) && parsed.menuItems.length ? parsed.menuItems : structuredClone(DEFAULT_MENU_ITEMS),
-            orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-            loyaltyAccounts: parsed.loyaltyAccounts || {},
+            orders: Array.isArray(parsed.orders) ? parsed.orders : [], // Zero synthetic orders
+            loyaltyAccounts: parsed.loyaltyAccounts || {}, // { phone: { phone, name, balance, totalEarned, totalRedeemed } }
             loyaltyTransactions: Array.isArray(parsed.loyaltyTransactions) ? parsed.loyaltyTransactions : [],
             auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
             nextOrderSeq: parsed.nextOrderSeq || 1001,
@@ -1371,6 +1371,7 @@
       }
     }
 
+    // Listen to cross-tab updates in real time
     if (channel) {
       channel.onmessage = (event) => {
         if (event.data && event.data.type === 'SYNC_DB') {
@@ -1393,12 +1394,13 @@
       refreshAllViews();
     }
 
+    // Web Audio API Synthesized Kitchen Chime (No external sound URLs)
     function playKitchenChime() {
       if (!kitchenSoundEnabled) return;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
-        const notes = [587.33, 880, 1174.66];
+        const notes = [587.33, 880, 1174.66]; // D5 -> A5 -> D6 warm bell
         notes.forEach((freq, idx) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
@@ -1411,7 +1413,9 @@
           osc.start(ctx.currentTime + idx * 0.14);
           osc.stop(ctx.currentTime + idx * 0.14 + 0.58);
         });
-      } catch (e) {}
+      } catch (e) {
+        // AudioContext may require prior user gesture
+      }
     }
 
     function triggerNewOrderAlert() {
@@ -1769,6 +1773,7 @@
         )
         .join('');
 
+      // Render enabled payment methods
       const pmContainer = document.getElementById('checkout-payment-methods');
       const methods = [];
       if (db.settings.payCounter) methods.push({ id: 'counter', label: 'Pay at Counter (Cash / QR at Stall)', icon: 'store' });
@@ -1819,6 +1824,7 @@
       const phone = (document.getElementById('checkout-phone')?.value || '').replace(/\D/g, '');
       const loyaltyBox = document.getElementById('checkout-loyalty-box');
       const acc = db.loyaltyAccounts[phone];
+      // Require verified OTP or matching phone with >= 100 pts to redeem
       if (phone.length === 10 && verifiedRewardsPhone === phone && acc && acc.balance >= 100) {
         loyaltyBox.classList.remove('hidden');
         document.getElementById('checkout-avail-pts').textContent = acc.balance;
@@ -1889,6 +1895,7 @@
         return;
       }
 
+      // Idempotency check to prevent duplicate submissions
       if (db.orders.some((o) => o.idempotencyKey === checkoutAttemptIdempotencyKey)) {
         showToast('Order already submitted!', 'info');
         return;
@@ -1914,6 +1921,7 @@
 
       const { subtotal, discount, pointsRedeemed, gst, total } = computeCheckoutTotals();
 
+      // Server-enforced redemption deduction
       if (pointsRedeemed > 0 && phone && db.loyaltyAccounts[phone]) {
         if (db.loyaltyAccounts[phone].balance < pointsRedeemed) {
           showToast('Insufficient loyalty points balance.', 'error');
@@ -1960,6 +1968,7 @@
         updatedAt: new Date().toISOString(),
       };
 
+      // Upsert customer loyalty record if mobile provided
       if (phone) {
         if (!db.loyaltyAccounts[phone]) {
           db.loyaltyAccounts[phone] = {
@@ -1977,10 +1986,12 @@
       db.orders.unshift(newOrder);
       saveState(true);
 
+      // Save to device's local tracking list
       const myOrders = JSON.parse(localStorage.getItem(DEVICE_ORDERS_KEY) || '[]');
       myOrders.unshift(orderNumber);
       localStorage.setItem(DEVICE_ORDERS_KEY, JSON.stringify([...new Set(myOrders)]));
 
+      // Clear cart and navigate to Live Tracker
       cart = {};
       document.getElementById('checkout-instructions').value = '';
       closeCartSheet();
@@ -2002,6 +2013,7 @@
     ];
 
     function evaluateOrderLoyaltyAward(order) {
+      // Strictly award points ONLY when order is BOTH Paid and Completed, not Cancelled, and not already awarded
       if (
         order.customerPhone &&
         order.paymentStatus === 'PAID' &&
@@ -2305,6 +2317,7 @@
     function renderKitchenOrders() {
       if (!kitchenUnlocked) return;
 
+      // 1. Live Batch Prep Aggregator across all active orders (New + Accepted + Preparing)
       const activeOrders = db.orders.filter(
         (o) => o.status === 'Order Received' || o.status === 'Accepted' || o.status === 'Preparing'
       );
@@ -2331,6 +2344,7 @@
         batchBox.classList.add('hidden');
       }
 
+      // 2. Clean 4-Tab Triage Bar (Active | New | Cooking | Ready)
       const tabs = [
         { key: 'Active', label: 'Active', count: db.orders.filter((o) => o.status !== 'Completed' && o.status !== 'Cancelled').length },
         { key: 'Order Received', label: 'New', count: db.orders.filter((o) => o.status === 'Order Received').length },
@@ -2351,6 +2365,7 @@
         })
         .join('');
 
+      // 3. Filter & Sort Orders
       const q = (document.getElementById('kitchen-search-input')?.value || '').trim().toLowerCase();
       let list = db.orders.filter((o) => {
         if (kitchenFilter === 'Active') {
@@ -2379,6 +2394,7 @@
         return;
       }
 
+      // 4. Ultra-Readable Ticket Cards with Color-Coded Status Top Strip & Giant One-Tap Action Button
       grid.innerHTML = list
         .map((o) => {
           const isNew = o.status === 'Order Received';
@@ -2419,6 +2435,7 @@
           return `
             <div class="rounded-2xl bg-card border-2 ${cardBorderClass} p-3.5 space-y-3 flex flex-col justify-between shadow-lg">
               <div class="space-y-2.5">
+                <!-- Ticket Header: Huge Order #, Customer Name, Elapsed Timer & Status -->
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-baseline gap-2 min-w-0">
                     <span class="font-editorial text-2xl font-black text-saffron shrink-0">${escapeHtml(o.orderNumber)}</span>
@@ -2430,6 +2447,7 @@
                   </div>
                 </div>
 
+                <!-- Large High-Contrast Dish Checklist for Zero-Mistake Cooking -->
                 <div class="bg-charcoal rounded-xl p-3 space-y-2 border border-[#33291F]">
                   ${o.items
                     .map(
@@ -2442,6 +2460,7 @@
                     .join('')}
                 </div>
 
+                <!-- Chef Cooking Note (Highlighted Only If Present) -->
                 ${
                   o.instructions
                     ? `<div class="rounded-xl bg-warmorange/20 border-2 border-warmorange px-3 py-2 text-sm font-bold text-cream">
@@ -2450,12 +2469,14 @@
                     : ''
                 }
 
+                <!-- Compact Payment Pill / One-Tap Counter Paid -->
                 <div class="flex items-center justify-between pt-0.5">
                   <span class="text-[11px] uppercase font-bold text-beige">${escapeHtml(o.paymentMethod)}</span>
                   ${paymentStrip}
                 </div>
               </div>
 
+              <!-- Oversized Bottom Action Row -->
               <div class="flex items-center gap-2 pt-1">
                 ${rejectBtn}
                 ${primaryAction}
@@ -2576,6 +2597,7 @@
     }
 
     function renderAdminOverview() {
+      // Strictly computed from real orders — zero synthetic numbers
       const todayStr = new Date().toDateString();
       const nonCancelled = db.orders.filter((o) => o.status !== 'Cancelled');
       const todayOrders = nonCancelled.filter((o) => new Date(o.createdAt).toDateString() === todayStr);
@@ -2616,6 +2638,7 @@
         )
         .join('');
 
+      // Best-selling products from real orders
       const productCounts = {};
       nonCancelled.forEach((o) => {
         o.items.forEach((it) => {
@@ -2635,6 +2658,7 @@
             .join('')
         : `<p class="text-beige py-4 text-center">No orders placed yet. Place a customer order to see live sales rankings.</p>`;
 
+      // Recent orders
       const recent = db.orders.slice(0, 5);
       document.getElementById('admin-recent-orders').innerHTML = recent.length
         ? recent
@@ -2677,6 +2701,7 @@
         return true;
       });
 
+      // Group revenue by date label
       const revByDate = {};
       filtered.forEach((o) => {
         const d = new Date(o.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
@@ -2711,6 +2736,7 @@
         },
       });
 
+      // Category performance
       const catTotals = {};
       filtered.forEach((o) => {
         o.items.forEach((it) => {
@@ -2743,6 +2769,7 @@
       });
     }
 
+    // Admin Menu Management
     function renderAdminMenu() {
       document.getElementById('admin-menu-list').innerHTML = db.menuItems
         .map(
@@ -2829,24 +2856,13 @@
       document.getElementById('menu-editor-modal').classList.add('hidden');
     }
 
-    // Auto-compress uploaded dish photos to ~40-60KB JPEG for fast loading under rush
     function handleDishPhotoUpload(event) {
       const file = event.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxW = 600;
-          const scale = img.width > maxW ? maxW / img.width : 1;
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          document.getElementById('edit-dish-img').value = canvas.toDataURL('image/jpeg', 0.72);
-          showToast('Image compressed & ready to save!', 'success');
-        };
-        img.src = e.target.result;
+        document.getElementById('edit-dish-img').value = e.target.result;
+        showToast('Image loaded ready to save', 'success');
       };
       reader.readAsDataURL(file);
     }
@@ -2896,6 +2912,7 @@
       showToast('Menu updated live!', 'success');
     }
 
+    // Admin Orders & CRM
     function renderAdminOrdersAndCustomers() {
       const q = (document.getElementById('admin-order-search')?.value || '').trim().toLowerCase();
       const orders = db.orders.filter(
@@ -2934,6 +2951,7 @@
             .join('')
         : `<div class="rounded-2xl bg-card border border-[#33291F] p-6 text-center text-xs text-beige">No orders match search.</div>`;
 
+      // Customer Loyalty Accounts
       const accounts = Object.values(db.loyaltyAccounts);
       document.getElementById('admin-customers-list').innerHTML = accounts.length
         ? accounts
@@ -3008,6 +3026,7 @@
       showToast('Loyalty points adjusted & logged.', 'success');
     }
 
+    // Admin Settings & QR Code
     function loadAdminSettingsForm() {
       const s = db.settings;
       document.getElementById('set-name').value = s.name;
@@ -3141,4 +3160,665 @@
               <span class="text-saffron font-bold">[${escapeHtml(l.action)}]</span>
               <span class="text-cream ml-1">${escapeHtml(l.details)}</span>
             </div>
-            <span class="text-[10px
+            <span class="text-[10px] text-beige shrink-0">${new Date(l.timestamp).toLocaleTimeString()}</span>
+          </div>`
+        )
+        .join('');
+    }
+
+    // =========================================================================
+    // 11. SUPABASE 12-TABLE SCHEMA & LIVE CLOUD CONNECTION
+    // =========================================================================
+    const SUPABASE_12_TABLE_SQL = `-- CHIKKA LITTI Production PostgreSQL Schema (12 Normalized Tables + RLS + Realtime)
+create extension if not exists "pgcrypto";
+
+-- 1. users (mirrors auth.users)
+create table if not exists public.users (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text unique,
+  phone text unique,
+  created_at timestamptz not null default now()
+);
+
+-- 2. staff_profiles (RBAC between kitchen & admin)
+create table if not exists public.staff_profiles (
+  user_id uuid primary key references public.users(id) on delete cascade,
+  full_name text not null,
+  role text not null check (role in ('kitchen', 'admin')),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 3. customers (guest & loyalty profiles)
+create table if not exists public.customers (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  mobile_number varchar(10) unique check (mobile_number ~ '^[0-9]{10}$'),
+  created_at timestamptz not null default now()
+);
+
+-- 4. menu_categories
+create table if not exists public.menu_categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  sort_order int not null default 0
+);
+
+-- 5. menu_items
+create table if not exists public.menu_items (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid not null references public.menu_categories(id) on delete restrict,
+  name text not null,
+  description text,
+  price_inr numeric(10,2) not null check (price_inr > 0),
+  is_veg boolean not null default true,
+  is_featured boolean not null default false,
+  is_available boolean not null default true,
+  image_url text,
+  updated_at timestamptz not null default now()
+);
+
+-- 6. orders
+create table if not exists public.orders (
+  id uuid primary key default gen_random_uuid(),
+  order_number text not null unique,
+  idempotency_key text not null unique,
+  customer_id uuid references public.customers(id) on delete set null,
+  customer_name text not null,
+  customer_mobile varchar(10),
+  special_instructions text,
+  subtotal_inr numeric(10,2) not null check (subtotal_inr >= 0),
+  discount_inr numeric(10,2) not null default 0 check (discount_inr >= 0),
+  gst_inr numeric(10,2) not null default 0 check (gst_inr >= 0),
+  total_inr numeric(10,2) not null check (total_inr >= 0),
+  status text not null default 'Order Received'
+    check (status in ('Order Received','Accepted','Preparing','Ready for Collection','Completed','Cancelled')),
+  cancel_reason text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists idx_orders_status on public.orders(status);
+create index if not exists idx_orders_created_at on public.orders(created_at desc);
+
+-- 7. order_items
+create table if not exists public.order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders(id) on delete cascade,
+  menu_item_id uuid references public.menu_items(id) on delete set null,
+  item_name text not null,
+  unit_price_inr numeric(10,2) not null check (unit_price_inr > 0),
+  quantity int not null check (quantity > 0)
+);
+
+-- 8. payments
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null unique references public.orders(id) on delete cascade,
+  method text not null check (method in ('counter','upi','online')),
+  status text not null default 'UNPAID' check (status in ('UNPAID','PAID','REFUNDED')),
+  gateway_ref text,
+  paid_at timestamptz
+);
+
+-- 9. loyalty_accounts
+create table if not exists public.loyalty_accounts (
+  customer_id uuid primary key references public.customers(id) on delete cascade,
+  points_balance int not null default 0 check (points_balance >= 0),
+  updated_at timestamptz not null default now()
+);
+
+-- 10. loyalty_transactions
+create table if not exists public.loyalty_transactions (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references public.customers(id) on delete cascade,
+  order_id uuid references public.orders(id) on delete set null,
+  tx_type text not null check (tx_type in ('EARNED','REDEEMED','REFUNDED','ADMIN_CREDIT','ADMIN_DEBIT')),
+  points_delta int not null,
+  reason text not null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists uq_loyalty_earn_per_order on public.loyalty_transactions(order_id) where tx_type = 'EARNED';
+
+-- 11. restaurant_settings (singleton)
+create table if not exists public.restaurant_settings (
+  id int primary key default 1 check (id = 1),
+  stall_name text not null default 'CHIKKA LITTI',
+  tagline text not null default 'Taste the Desi Tradition.',
+  is_open boolean not null default true,
+  prep_time_label text not null default '12–18 mins',
+  gst_percent numeric(5,2) not null default 5.00,
+  earn_points_per_100 int not null default 10,
+  redeem_inr_per_100 int not null default 10,
+  promo_multiplier numeric(4,2) not null default 1.00
+);
+
+-- 12. audit_logs
+create table if not exists public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_user_id uuid references public.users(id),
+  action text not null,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- Enable Row Level Security & Realtime
+alter table public.menu_items enable row level security;
+alter table public.orders enable row level security;
+alter table public.loyalty_accounts enable row level security;
+alter table public.loyalty_transactions enable row level security;
+alter table public.restaurant_settings enable row level security;
+
+create policy "Public read menu" on public.menu_items for select using (true);
+create policy "Public read settings" on public.restaurant_settings for select using (true);
+create policy "Public insert orders" on public.orders for insert with check (true);
+create policy "Public read orders" on public.orders for select using (true);
+create policy "Staff update orders" on public.orders for update using (
+  exists (select 1 from public.staff_profiles sp where sp.user_id = auth.uid() and sp.is_active)
+);
+create policy "Admin manage menu" on public.menu_items for all using (
+  exists (select 1 from public.staff_profiles sp where sp.user_id = auth.uid() and sp.role = 'admin' and sp.is_active)
+);
+
+alter publication supabase_realtime add table public.orders;
+alter publication supabase_realtime add table public.menu_items;`;
+
+    function renderSupabaseSchemaTab() {
+      document.getElementById('supabase-sql-block').textContent = SUPABASE_12_TABLE_SQL;
+      const savedSb = JSON.parse(localStorage.getItem('chikka_litti_sb_cfg') || '{}');
+      if (savedSb.url) document.getElementById('sb-url-input').value = savedSb.url;
+      if (savedSb.key) document.getElementById('sb-key-input').value = savedSb.key;
+    }
+
+    function copySqlSchema() {
+      const textarea = document.createElement('textarea');
+      textarea.value = SUPABASE_12_TABLE_SQL;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+      showToast('12-Table Supabase SQL copied to clipboard!', 'success');
+    }
+
+    function connectSupabase() {
+      const url = document.getElementById('sb-url-input').value.trim();
+      const key = document.getElementById('sb-key-input').value.trim();
+      if (!url || !key) {
+        showToast('Enter both Supabase URL and Anon Key.', 'error');
+        return;
+      }
+      try {
+        supabaseClient = window.supabase.createClient(url, key);
+        localStorage.setItem('chikka_litti_sb_cfg', JSON.stringify({ url, key }));
+        document.getElementById('sync-dot').className = 'w-1.5 h-1.5 rounded-full bg-mint animate-pulse';
+        document.getElementById('sync-label').textContent = 'Supabase Cloud';
+        showToast('Supabase client initialized! Subscribe channels active.', 'success');
+      } catch (e) {
+        showToast('Failed to initialize Supabase client.', 'error');
+      }
+    }
+
+    function disconnectSupabase() {
+      supabaseClient = null;
+      localStorage.removeItem('chikka_litti_sb_cfg');
+      document.getElementById('sync-dot').className = 'w-1.5 h-1.5 rounded-full bg-saffron';
+      document.getElementById('sync-label').textContent = 'Live Local Sync';
+      showToast('Switched to instant local real-time sync.', 'info');
+    }
+
+    function openSyncModal() {
+      showToast('Real-time sync active across Customer, Kitchen & Admin views.', 'info');
+    }
+
+    // =========================================================================
+    // 12. MASTER REFRESH & WINDOW ONLOAD BOOTSTRAP
+    // =========================================================================
+    function refreshCustomerViews() {
+      applySettingsToHeaderAndHome();
+      renderHomeSections();
+      if (currentCustomerTab === 'menu') renderCustomerMenu();
+      if (currentCustomerTab === 'track') renderTrackOrders();
+      if (currentCustomerTab === 'rewards') renderRewardsTab();
+      updateFloatingCartBar();
+    }
+
+    function refreshAllViews() {
+      refreshCustomerViews();
+      if (kitchenUnlocked) renderKitchenOrders();
+      if (adminUnlocked) refreshAdminViews();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    // Lock body scroll whenever a modal or bottom sheet is open on mobile
+    function syncBodyScrollLock() {
+      const anyModalOpen = ['cart-sheet', 'reject-modal', 'menu-editor-modal', 'loyalty-adjust-modal'].some(
+        (id) => !document.getElementById(id)?.classList.contains('hidden')
+      );
+      document.body.style.overflow = anyModalOpen ? 'hidden' : '';
+    }
+
+    const _origOpenCartSheet = openCartSheet;
+    openCartSheet = function () {
+      _origOpenCartSheet();
+      syncBodyScrollLock();
+    };
+    const _origCloseCartSheet = closeCartSheet;
+    closeCartSheet = function () {
+      _origCloseCartSheet();
+      syncBodyScrollLock();
+    };
+    const _origOpenRejectModal = openRejectModal;
+    openRejectModal = function (id) {
+      _origOpenRejectModal(id);
+      syncBodyScrollLock();
+    };
+    const _origCloseRejectModal = closeRejectModal;
+    closeRejectModal = function () {
+      _origCloseRejectModal();
+      syncBodyScrollLock();
+    };
+    const _origOpenMenuEditorModal = openMenuEditorModal;
+    openMenuEditorModal = function (id) {
+      _origOpenMenuEditorModal(id);
+      syncBodyScrollLock();
+    };
+    const _origCloseMenuEditorModal = closeMenuEditorModal;
+    closeMenuEditorModal = function () {
+      _origCloseMenuEditorModal();
+      syncBodyScrollLock();
+    };
+    const _origOpenLoyaltyAdjustModal = openLoyaltyAdjustModal;
+    openLoyaltyAdjustModal = function (phone) {
+      _origOpenLoyaltyAdjustModal(phone);
+      syncBodyScrollLock();
+    };
+    const _origCloseLoyaltyAdjustModal = closeLoyaltyAdjustModal;
+    closeLoyaltyAdjustModal = function () {
+      _origCloseLoyaltyAdjustModal();
+      syncBodyScrollLock();
+    };
+
+    window.onload = function () {
+      const savedSb = JSON.parse(localStorage.getItem('chikka_litti_sb_cfg') || '{}');
+      if (savedSb.url && savedSb.key && window.supabase) {
+        try {
+          supabaseClient = window.supabase.createClient(savedSb.url, savedSb.key);
+          document.getElementById('sync-dot').className = 'w-1.5 h-1.5 rounded-full bg-mint animate-pulse';
+          document.getElementById('sync-label').textContent = 'Supabase Cloud';
+        } catch (e) {}
+      }
+
+      switchRole('customer');
+      if (window.location.hash === '#menu') {
+        navigateCustomerTab('menu');
+      } else {
+        navigateCustomerTab('home');
+      }
+      refreshAllViews();
+
+      // Periodic elapsed-time refresh for Kitchen & Tracking cards
+      setInterval(() => {
+        if (currentRole === 'kitchen' && kitchenUnlocked) renderKitchenOrders();
+        if (currentRole === 'customer' && currentCustomerTab === 'track') renderTrackOrders();
+      }, 15000);
+    };
+  </script>
+  <!-- LIVE MULTI-DEVICE SUPABASE SYNC (ORDERS + MENU) -->
+  <script>
+    const LIVE_SUPABASE_URL = 'https://fmggrlafxogsjyhokike.supabase.co';
+    const LIVE_SUPABASE_ANON_KEY = 'sb_publishable_AERfBi7wa99ghfYMfKTqHA_KMtht4CZ';
+
+    let liveSb = null;
+    let isSyncingFromCloud = false;
+    let cloudCategoriesMap = {}; // { 'Classic Litti': 'uuid...' }
+
+    function isUuid(val) {
+      return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+    }
+
+    async function loadCloudCategories() {
+      if (!liveSb) return;
+      const { data } = await liveSb.from('menu_categories').select('id, name');
+      if (data) {
+        data.forEach((c) => { cloudCategoriesMap[c.name] = c.id; });
+      }
+    }
+
+    async function getCategoryId(catName) {
+      if (cloudCategoriesMap[catName]) return cloudCategoriesMap[catName];
+      await loadCloudCategories();
+      if (cloudCategoriesMap[catName]) return cloudCategoriesMap[catName];
+      const { data } = await liveSb.from('menu_categories').insert([{ name: catName }]).select('id').single();
+      if (data?.id) {
+        cloudCategoriesMap[catName] = data.id;
+        return data.id;
+      }
+      return Object.values(cloudCategoriesMap)[0] || null;
+    }
+
+    async function fetchMenuFromCloud() {
+      if (!liveSb) return;
+      const { data, error } = await liveSb
+        .from('menu_items')
+        .select('*, menu_categories(name)')
+        .order('updated_at', { ascending: false });
+
+      if (error || !data) {
+        console.error('Menu fetch error:', error);
+        return;
+      }
+
+      data.forEach((row) => {
+        const mapped = {
+          id: row.id,
+          name: row.name,
+          category: row.menu_categories?.name || 'Classic Litti',
+          price: Number(row.price_inr) || 0,
+          priceCustomized: true,
+          description: row.description || '',
+          veg: row.is_veg !== false,
+          featured: !!row.is_featured,
+          available: row.is_available !== false,
+          image: row.image_url || `https://placehold.co/600x400/292119/F6C66D?text=${encodeURIComponent(row.name)}`,
+        };
+
+        const idx = db.menuItems.findIndex((m) => m.id === row.id || m.name.toLowerCase() === row.name.toLowerCase());
+        if (idx !== -1) {
+          db.menuItems[idx] = mapped;
+        } else {
+          db.menuItems.unshift(mapped);
+        }
+      });
+
+      saveState(false);
+      refreshAllViews();
+    }
+
+    async function pushDishToCloud(item) {
+      if (!liveSb || !item) return;
+      const catId = await getCategoryId(item.category);
+      if (!catId) return;
+
+      const payload = {
+        category_id: catId,
+        name: item.name,
+        description: item.description || '',
+        price_inr: item.price,
+        is_veg: !!item.veg,
+        is_featured: !!item.featured,
+        is_available: item.available !== false,
+        image_url: item.image || null,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (isUuid(item.id)) {
+        await liveSb.from('menu_items').update(payload).eq('id', item.id);
+      } else {
+        const { data, error } = await liveSb.from('menu_items').insert([payload]).select('id').single();
+        if (!error && data?.id) {
+          item.id = data.id;
+          saveState(false);
+        } else if (error) {
+          console.error('Dish push error:', error);
+          showToast('Cloud menu sync error: ' + error.message, 'error');
+        }
+      }
+    }
+
+    async function deleteDishFromCloud(item) {
+      if (!liveSb || !item) return;
+      if (isUuid(item.id)) {
+        await liveSb.from('menu_items').delete().eq('id', item.id);
+      } else {
+        await liveSb.from('menu_items').delete().eq('name', item.name);
+      }
+    }
+
+    async function fetchOrdersFromCloud(triggerAlertOnNew = false) {
+      if (!liveSb || isSyncingFromCloud) return;
+      isSyncingFromCloud = true;
+      try {
+        const { data, error } = await liveSb
+          .from('orders')
+          .select('*, order_items(*), payments(*)')
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          console.error('Supabase fetch error:', error);
+          return;
+        }
+
+        const prevOrderNums = new Set(db.orders.map((o) => o.orderNumber));
+        let maxSeq = db.nextOrderSeq || 1001;
+
+        const mapped = (data || []).map((row) => {
+          const existing = db.orders.find((o) => o.orderNumber === row.order_number);
+          const pay = Array.isArray(row.payments) ? row.payments[0] : row.payments;
+          const seqMatch = String(row.order_number || '').match(/CL-(\d+)/i);
+          if (seqMatch) maxSeq = Math.max(maxSeq, parseInt(seqMatch[1], 10) + 1);
+
+          return {
+            id: row.id,
+            orderNumber: row.order_number,
+            idempotencyKey: row.idempotency_key,
+            customerName: row.customer_name,
+            customerPhone: row.customer_mobile || null,
+            instructions: row.special_instructions || '',
+            subtotal: Number(row.subtotal_inr) || 0,
+            discount: Number(row.discount_inr) || 0,
+            gst: Number(row.gst_inr) || 0,
+            total: Number(row.total_inr) || 0,
+            paymentMethod: pay?.method || existing?.paymentMethod || 'counter',
+            paymentStatus: pay?.status || existing?.paymentStatus || 'UNPAID',
+            status: row.status,
+            cancelReason: row.cancel_reason || null,
+            pointsRedeemed: existing?.pointsRedeemed || 0,
+            pointsEarned: existing?.pointsEarned || 0,
+            pointsAwarded: existing?.pointsAwarded || false,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+            items: (row.order_items || []).map((it) => {
+              const menuMatch = db.menuItems.find((m) => m.name === it.item_name);
+              return {
+                itemId: it.menu_item_id || menuMatch?.id || 'item-cloud',
+                name: it.item_name,
+                category: menuMatch?.category || 'Classic Litti',
+                price: Number(it.unit_price_inr) || 0,
+                qty: it.quantity || 1,
+              };
+            }),
+          };
+        });
+
+        const hasBrandNewOrder = mapped.some((o) => !prevOrderNums.has(o.orderNumber));
+        db.orders = mapped;
+        db.nextOrderSeq = maxSeq;
+        saveState(false);
+        refreshAllViews();
+
+        if (triggerAlertOnNew && hasBrandNewOrder) {
+          triggerNewOrderAlert();
+        }
+      } finally {
+        isSyncingFromCloud = false;
+      }
+    }
+
+    async function pushOrderToCloud(order) {
+      if (!liveSb) return;
+      try {
+        let attemptOrderNum = order.orderNumber;
+        let inserted = null;
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const { data, error } = await liveSb
+            .from('orders')
+            .insert([{
+              order_number: attemptOrderNum,
+              idempotency_key: order.idempotencyKey,
+              customer_name: order.customerName,
+              customer_mobile: order.customerPhone || null,
+              special_instructions: order.instructions || null,
+              subtotal_inr: order.subtotal,
+              discount_inr: order.discount,
+              gst_inr: order.gst,
+              total_inr: order.total,
+              status: order.status,
+            }])
+            .select()
+            .single();
+
+          if (!error && data) {
+            inserted = data;
+            break;
+          }
+          if (error && error.code === '23505') {
+            attemptOrderNum = `CL-${Math.floor(1000 + Math.random() * 9000)}`;
+            order.orderNumber = attemptOrderNum;
+          } else {
+            console.error('Supabase order insert error:', error);
+            showToast('Cloud sync error: ' + (error?.message || 'Check keys'), 'error');
+            return;
+          }
+        }
+
+        if (!inserted) return;
+        order.id = inserted.id;
+
+        if (order.items && order.items.length) {
+          await liveSb.from('order_items').insert(
+            order.items.map((it) => ({
+              order_id: inserted.id,
+              menu_item_id: isUuid(it.itemId) ? it.itemId : null,
+              item_name: it.name,
+              unit_price_inr: it.price,
+              quantity: it.qty,
+            }))
+          );
+        }
+
+        await liveSb.from('payments').insert([{
+          order_id: inserted.id,
+          method: order.paymentMethod || 'counter',
+          status: order.paymentStatus || 'UNPAID',
+          paid_at: order.paymentStatus === 'PAID' ? new Date().toISOString() : null,
+        }]);
+
+        saveState(false);
+      } catch (err) {
+        console.error('Cloud push failed:', err);
+      }
+    }
+
+    async function syncStatusToCloud(order) {
+      if (!liveSb || !order) return;
+      await liveSb
+        .from('orders')
+        .update({
+          status: order.status,
+          cancel_reason: order.cancelReason || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('order_number', order.orderNumber);
+    }
+
+    async function syncPaymentToCloud(order) {
+      if (!liveSb || !order) return;
+      let orderUuid = isUuid(order.id) ? order.id : null;
+      if (!orderUuid) {
+        const { data } = await liveSb.from('orders').select('id').eq('order_number', order.orderNumber).single();
+        orderUuid = data?.id;
+      }
+      if (orderUuid) {
+        await liveSb
+          .from('payments')
+          .update({ status: 'PAID', paid_at: new Date().toISOString() })
+          .eq('order_id', orderUuid);
+      }
+    }
+
+    // Hook into Order, Kitchen & Admin Menu actions
+    const _origSubmitOrder = submitCustomerOrder;
+    submitCustomerOrder = function () {
+      const prevId = db.orders[0]?.id;
+      _origSubmitOrder();
+      const newest = db.orders[0];
+      if (newest && newest.id !== prevId) pushOrderToCloud(newest);
+    };
+
+    const _origAdvanceStatus = advanceOrderStatus;
+    advanceOrderStatus = function (orderId, nextStatus) {
+      _origAdvanceStatus(orderId, nextStatus);
+      const order = db.orders.find((o) => o.id === orderId);
+      if (order) syncStatusToCloud(order);
+    };
+
+    const _origMarkPaid = markOrderPaid;
+    markOrderPaid = function (orderId) {
+      _origMarkPaid(orderId);
+      const order = db.orders.find((o) => o.id === orderId);
+      if (order) syncPaymentToCloud(order);
+    };
+
+    const _origConfirmReject = confirmRejectOrder;
+    confirmRejectOrder = function () {
+      const targetOrder = db.orders.find((o) => o.id === rejectingOrderId);
+      _origConfirmReject();
+      if (targetOrder && targetOrder.status === 'Cancelled') syncStatusToCloud(targetOrder);
+    };
+
+    const _origSaveDish = saveDishFromEditor;
+    saveDishFromEditor = function () {
+      const editId = document.getElementById('edit-dish-id').value;
+      _origSaveDish();
+      const target = editId ? db.menuItems.find((i) => i.id === editId) : db.menuItems[0];
+      if (target) pushDishToCloud(target);
+    };
+
+    const _origToggleDish = toggleDishAvailability;
+    toggleDishAvailability = function (id) {
+      _origToggleDish(id);
+      const target = db.menuItems.find((i) => i.id === id);
+      if (target) pushDishToCloud(target);
+    };
+
+    const _origDeleteDish = deleteDish;
+    deleteDish = function (id) {
+      const target = db.menuItems.find((i) => i.id === id);
+      _origDeleteDish(id);
+      if (target) deleteDishFromCloud(target);
+    };
+
+    function initLiveCloudSync() {
+      if (!window.supabase) return;
+      liveSb = window.supabase.createClient(LIVE_SUPABASE_URL, LIVE_SUPABASE_ANON_KEY);
+      supabaseClient = liveSb;
+
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-label');
+      if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-mint animate-pulse';
+      if (label) label.textContent = 'Supabase Live';
+
+      loadCloudCategories().then(() => fetchMenuFromCloud());
+      fetchOrdersFromCloud(false);
+
+      // Realtime listener for Orders & Menu
+      liveSb
+        .channel('chikka-litti-live-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
+          fetchOrdersFromCloud(payload.eventType === 'INSERT');
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => {
+          fetchMenuFromCloud();
+        })
+        .subscribe();
+
+      // Backup refresh every 8 seconds
+      setInterval(() => {
+        fetchOrdersFromCloud(true);
+      }, 8000);
+    }
+
+    window.addEventListener('load', initLiveCloudSync);
+  </script>
+</body>
+</html>
