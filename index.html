@@ -1605,6 +1605,8 @@
       lucide.createIcons();
     }
 
+    let isPopStateNavigation = false;
+
     function navigateCustomerTab(tab) {
       currentCustomerTab = tab;
       ['home', 'menu', 'track', 'rewards'].forEach((t) => {
@@ -1621,12 +1623,27 @@
         }
       });
 
+      if (!isPopStateNavigation) {
+        if (tab !== 'home') {
+          history.pushState({ bluprintTab: tab }, '', `#${tab}`);
+        } else if (window.location.hash) {
+          history.pushState({ bluprintTab: 'home' }, '', window.location.pathname + window.location.search);
+        }
+      }
+
       if (tab === 'menu') renderCustomerMenu();
       if (tab === 'track') renderTrackOrders();
       if (tab === 'rewards') renderRewardsTab();
       window.scrollTo({ top: 0, behavior: 'smooth' });
       lucide.createIcons();
     }
+
+    window.addEventListener('popstate', (event) => {
+      isPopStateNavigation = true;
+      const targetTab = (event.state && event.state.bluprintTab) || 'home';
+      navigateCustomerTab(targetTab);
+      isPopStateNavigation = false;
+    });
 
     // =========================================================================
     // 5. CUSTOMER INTERFACE: HOME, MENU, CART, CHECKOUT, TRACKING, REWARDS
