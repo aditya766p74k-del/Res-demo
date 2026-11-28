@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://aditya766p74k-del.github.io/Res-demo/sitemap.xml
+Sitemap: https://aditya766p74k-del.github.io/bluprint/sitemap.xml
